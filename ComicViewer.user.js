@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         범용 웹툰 뷰어 V1
 // @namespace    local.comicviewer
-// @version      2.1.0
+// @version      2.1.1
 // @description  허용된 웹 콘텐츠 전용 목록 및 열람 도구
 // @match        https://*/*
 // @match        http://*/*
@@ -17,7 +17,7 @@
 (async function(){
 'use strict';
 if(window.top!==window.self||!document.body||document.getElementById('cv2-host'))return;
-const V='2.1.0',KEY='cv2-library',site=location.hostname,here=location.href;
+const V='2.1.1',KEY='cv2-library',site=location.hostname,here=location.href;
 const clean=v=>String(v??'').replace(/\s+/g,' ').trim().slice(0,240);
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,Number(v)||0));
 const initial=s=>[...s].map(c=>{let n=c.charCodeAt(0)-44032;return n>=0&&n<11172?'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ'[Math.floor(n/588)]:c}).join('');
@@ -87,7 +87,56 @@ function number(label,k,min,max){let l=el('label',label),i=el('input',null,'fiel
 function checkbox(label,k){let l=el('label',label+' '),i=el('input');i.type='checkbox';i.checked=cfg[k];i.onchange=()=>{cfg[k]=i.checked;store()};l.append(i);main.append(l)}
 function settings(){heading('제공처 · '+site);msg('전용 데이터가 없는 페이지에서는 기존 검색, 링크 탐색, 원본 열람 및 페이지 위치 저장을 사용합니다.');main.append(btn('현재 페이지 탐색',()=>setTab('browse')),btn('사이트 검색',()=>nativeSearch('')));main.append(btn('현재 주소를 시작 주소로 저장',()=>{cfg.home=here;store();notice('저장 완료')}));msg(cfg.home||'시작 주소 미등록');main.append(btn('현재 페이지 데이터 갱신',()=>notice(ingest()+'개 항목 확인')),btn('이 사이트 자동 실행 끄기',()=>{cfg.enabled=false;store();original()}));
 heading('열람 화면');main.append(btn(cfg.theme==='dark'?'라이트 모드':'다크 모드',()=>{cfg.theme=cfg.theme==='dark'?'light':'dark';store();render()}));number('밝기 (%)','brightness',30,150);number('이미지 너비 (%)','width',50,160);number('자동 스크롤 속도 (px/s)','speed',5,180);checkbox('상하단 터치 스크롤','tap');checkbox('화면 꺼짐 방지 (지원 시)','wake');
-heading('데이터');main.append(btn('백업 내보내기',backup));const file=el('input',null,'field');file.type='file';file.accept='.json,application/json';file.onchange=async()=>{try{let f=file.files[0];if(!f||f.size>10000000)throw Error('파일 크기 또는 형식 확인');const d=JSON.parse(await f.text());if(!d.works||!d.history||!d.sites)throw Error('지원하지 않는 백업 파일');if(!confirm('기존 데이터가 교체됩니다. 복원할까요?'))return;await GM.setValue('cv2-pre-restore',JSON.stringify(db));db=normalize(d);db.migrated=true;db.pending=null;cfg={...defaults,...db.sites[site]};await save();render();notice('복원 완료')}catch(e){notice(e.message)}};main.append(el('label','백업 가져오기'),file,btn('숨긴 작품 복원',()=>{db.hidden={};save();render()}),btn('전체 열람 기록 삭제',()=>{if(confirm('전체 열람 기록을 삭제할까요?')){db.history={};db.last=null;save();render()}}));heading('업데이트');msg('설치 버전 V'+V+' · Userscripts의 업데이트 메뉴에서 확인하고 적용하세요.');main.append(btn('업데이트 내역 / 이전 버전',()=>window.open('https://github.com/kimgoon7/ComicViewer','_blank','noopener,noreferrer')))}
+heading('데이터');main.append(btn('백업 내보내기',backup));const file=el('input',null,'field');file.type='file';file.accept='.json,application/json';file.onchange=async()=>{try{let f=file.files[0];if(!f||f.size>10000000)throw Error('파일 크기 또는 형식 확인');const d=JSON.parse(await f.text());if(!d.works||!d.history||!d.sites)throw Error('지원하지 않는 백업 파일');if(!confirm('기존 데이터가 교체됩니다. 복원할까요?'))return;await GM.setValue('cv2-pre-restore',JSON.stringify(db));db=normalize(d);db.migrated=true;db.pending=null;cfg={...defaults,...db.sites[site]};await save();render();notice('복원 완료')}catch(e){notice(e.message)}};main.append(el('label','백업 가져오기'),file,btn('숨긴 작품 복원',()=>{db.hidden={};save();render()}),btn('전체 열람 기록 삭제',()=>{if(confirm('전체 열람 기록을 삭제할까요?')){db.history={};db.last=null;save();render()}}));heading('업데이트');renderUpdatePanel();}
+
+
+/* V2.1.1: check version inside viewer; installation stays in Userscripts. */
+const UPDATE_META='https://raw.githubusercontent.com/kimgoon7/ComicViewer/main/ComicViewer.meta.js';
+const UPDATE_SCRIPT='https://raw.githubusercontent.com/kimgoon7/ComicViewer/main/ComicViewer.user.js';
+function parseUpdateVersion(source){
+ const found=String(source).match(/^\s*\/\/\s*@version\s+(\d{1,8}\.\d{1,8}\.\d{1,8})\s*$/m);
+ if(!found||!String(source).includes('==UserScript==')||!String(source).includes('==/UserScript=='))throw Error('버전 정보 형식 오류');
+ return found[1];
+}
+function compareUpdateVersions(a,b){
+ const valid=/^\d{1,8}\.\d{1,8}\.\d{1,8}$/;
+ if(!valid.test(a)||!valid.test(b))throw Error('버전 형식 오류');
+ const x=a.split('.').map(Number),y=b.split('.').map(Number);
+ for(let i=0;i<3;i++)if(x[i]!==y[i])return x[i]>y[i]?1:-1;
+ return 0;
+}
+async function fetchUpdateVersion(){
+ const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),10000);
+ try{
+  const response=await fetch(UPDATE_META+'?check='+Date.now(),{cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',signal:ctl.signal});
+  if(!response.ok)throw Error('HTTP '+response.status);
+  const source=await response.text();
+  if(source.length>20000)throw Error('버전 정보 크기 오류');
+  return parseUpdateVersion(source);
+ }finally{clearTimeout(timer)}
+}
+function renderUpdatePanel(){
+ const panel=el('div',null,'box');
+ panel.append(el('strong','설치 버전 V'+V));
+ const status=el('p','최신 버전을 확인해 주세요.','muted');
+ const check=btn('최신 버전 확인',async()=>{
+  check.disabled=true;status.textContent='GitHub 최신 버전 확인 중…';
+  try{
+   const remote=await fetchUpdateVersion(),cmp=compareUpdateVersions(remote,V);
+   status.textContent=cmp>0?'새 버전 V'+remote+' 사용 가능 · 아래 업데이트 적용을 누르세요.':cmp===0?'V'+V+' 최신 버전입니다.':'현재 설치 버전이 서버 버전보다 높습니다.';
+   apply.textContent=cmp>0?'V'+remote+' 업데이트 적용':'최신 설치 파일 열기';
+  }catch(e){status.textContent='버전 확인 실패 · 네트워크 또는 브라우저 제한. 설치 파일은 아래 버튼으로 직접 열 수 있습니다.'}
+  finally{check.disabled=false}
+ },'btn primary');
+ const apply=btn('업데이트 적용 / 설치 파일 열기',()=>{
+  window.open(UPDATE_SCRIPT,'_blank','noopener,noreferrer');
+  status.textContent='설치 파일을 연 후 Safari의 Userscripts 메뉴에서 설치 또는 업데이트를 승인하고 원래 페이지를 새로고침하세요.';
+ });
+ const actions=el('div',null,'tools');actions.append(check,apply);
+ panel.append(status,actions,el('p','iPhone에서는 Userscripts의 설치 승인이 필요합니다. 이 화면에서 설치 파일을 열 수 있지만 확장 프로그램 자체를 자동 수정할 수는 없습니다.','muted'));
+ panel.append(btn('업데이트 후 새로고침',()=>location.reload()),btn('업데이트 내역 / 이전 버전',()=>window.open('https://github.com/kimgoon7/ComicViewer','_blank','noopener,noreferrer')));
+ main.append(panel);
+}
 
 /* V2.1: generic browser navigation, native search, and original-page bookmarks.
    Does not fetch external pages, extract restricted content, or replace native forms. */
